@@ -1,0 +1,966 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PulseCheck — Reliability Console</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+          },
+          colors: {
+            obsidian: '#09090b',
+            panel: '#0d0d12',
+            edge: '#27272a',
+          },
+        },
+      },
+    };
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+
+  <style>
+    :root { color-scheme: dark; }
+    html, body { background: #09090b; }
+    body {
+      background-image:
+        radial-gradient(circle at 15% -10%, rgba(56, 189, 248, 0.10), transparent 40%),
+        radial-gradient(circle at 95% 0%, rgba(99, 102, 241, 0.10), transparent 42%),
+        radial-gradient(circle at 50% 120%, rgba(16, 185, 129, 0.05), transparent 45%);
+      background-attachment: fixed;
+    }
+    .glass {
+      background: rgba(17, 17, 24, 0.72);
+      border: 1px solid rgba(63, 63, 70, 0.55);
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.035);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+    .glass-soft { background: rgba(24, 24, 32, 0.55); border: 1px solid rgba(63, 63, 70, 0.45); }
+    .num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+    .glow-emerald { box-shadow: 0 0 0 1px rgba(16,185,129,.18), 0 0 22px rgba(16,185,129,.12); }
+    .glow-amber { box-shadow: 0 0 0 1px rgba(245,158,11,.18), 0 0 22px rgba(245,158,11,.12); }
+    .glow-crimson { box-shadow: 0 0 0 1px rgba(244,63,94,.18), 0 0 22px rgba(244,63,94,.12); }
+    .glow-cyan { box-shadow: 0 0 0 1px rgba(34,211,238,.18), 0 0 22px rgba(34,211,238,.12); }
+    .orb { box-shadow: 0 0 0 4px rgba(255,255,255,.03), 0 0 18px currentColor; }
+    @keyframes pulse-ring { 0% { transform: scale(.8); opacity: .9; } 70% { transform: scale(2.1); opacity: 0; } 100% { transform: scale(2.1); opacity: 0; } }
+    .radar-ring::after {
+      content: ''; position: absolute; inset: -4px; border-radius: 9999px;
+      border: 1px solid currentColor; animation: pulse-ring 1.8s cubic-bezier(.2,.7,.3,1) infinite;
+    }
+    @keyframes fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .view-active { animation: fade-up .28s ease-out both; }
+    .view { display: none; }
+    .view.active { display: block; }
+    .pill-active { background: rgba(34,211,238,.12); color: #67e8f9; border-color: rgba(34,211,238,.35); }
+    .btn-transition { transition: all .16s ease; }
+    .btn-transition:hover { transform: translateY(-1px); }
+    .btn-transition:active { transform: translateY(0); }
+    .scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 8px; }
+    .scroll-thin::-webkit-scrollbar-track { background: transparent; }
+    .toast-enter { animation: fade-up .2s ease-out both; }
+    .skeleton { background: linear-gradient(90deg, #18181b 25%, #27272a 50%, #18181b 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
+    @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+    .bar-track { background: rgba(63,63,70,.35); border-radius: 9999px; overflow: hidden; }
+  </style>
+</head>
+
+<body class="min-h-screen bg-obsidian text-zinc-100 font-sans antialiased">
+  <div class="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-8 py-5">
+
+    <!-- Header / Navigation -->
+    <header class="glass rounded-2xl px-4 py-3 mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div class="flex items-center gap-3 shrink-0">
+        <div class="relative h-10 w-10 rounded-xl bg-cyan-500/10 border border-cyan-400/25 flex items-center justify-center glow-cyan">
+          <i data-lucide="activity" class="h-5 w-5 text-cyan-300"></i>
+        </div>
+        <div>
+          <h1 class="text-lg font-extrabold tracking-tight leading-none">PulseCheck</h1>
+          <p class="text-[11px] text-zinc-500 mt-1 font-mono">LOCAL RELIABILITY CONSOLE</p>
+        </div>
+      </div>
+
+      <nav id="view-switcher" class="flex items-center gap-1 p-1 rounded-xl bg-black/30 border border-white/5 overflow-x-auto scroll-thin" aria-label="Views">
+        <button data-view="deck" class="view-tab pill-active btn-transition shrink-0 px-4 py-2 rounded-lg text-sm font-semibold border border-transparent flex items-center gap-2">
+          <i data-lucide="layout-dashboard" class="h-4 w-4"></i> Command Deck
+        </button>
+        <button data-view="lab" class="view-tab btn-transition shrink-0 px-4 py-2 rounded-lg text-sm font-semibold border border-transparent text-zinc-400 hover:text-zinc-100 flex items-center gap-2">
+          <i data-lucide="chart-no-axes-combined" class="h-4 w-4"></i> Latency Lab
+        </button>
+        <button data-view="waterfall" class="view-tab btn-transition shrink-0 px-4 py-2 rounded-lg text-sm font-semibold border border-transparent text-zinc-400 hover:text-zinc-100 flex items-center gap-2">
+          <i data-lucide="list-filter" class="h-4 w-4"></i> Retry & Incident Waterfall
+        </button>
+        <button data-view="endpoints" class="view-tab btn-transition shrink-0 px-4 py-2 rounded-lg text-sm font-semibold border border-transparent text-zinc-400 hover:text-zinc-100 flex items-center gap-2">
+          <i data-lucide="server-cog" class="h-4 w-4"></i> Endpoints & Chaos
+        </button>
+      </nav>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <div id="poll-status-chip" class="hidden sm:flex items-center gap-2 text-xs font-mono text-zinc-400 px-3 py-2 rounded-lg bg-black/30 border border-white/5">
+          <span id="radar-dot" class="relative inline-flex h-2.5 w-2.5 rounded-full bg-zinc-600"></span>
+          <span id="poll-status-text">POLLER OFF</span>
+        </div>
+        <button id="header-refresh" class="btn-transition h-9 w-9 rounded-lg glass-soft flex items-center justify-center text-zinc-400 hover:text-cyan-300" title="Refresh now">
+          <i data-lucide="refresh-cw" class="h-4 w-4"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Toasts -->
+    <div id="toast-stack" class="fixed z-50 right-4 bottom-4 flex flex-col gap-2 w-[min(360px,calc(100vw-2rem))]" aria-live="polite"></div>
+
+    <!-- ============================ VIEW 1: COMMAND DECK ============================ -->
+    <section id="view-deck" class="view active view-active">
+      <!-- KPI cards -->
+      <div id="kpi-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <div class="glass rounded-2xl p-4 skeleton h-28"></div>
+        <div class="glass rounded-2xl p-4 skeleton h-28"></div>
+        <div class="glass rounded-2xl p-4 skeleton h-28"></div>
+        <div class="glass rounded-2xl p-4 skeleton h-28"></div>
+      </div>
+
+      <!-- Poller control bar -->
+      <div class="glass rounded-2xl p-4 mb-5 flex flex-col xl:flex-row xl:items-center gap-4">
+        <div class="flex items-center gap-3 min-w-[240px]">
+          <div class="relative h-10 w-10 rounded-full bg-cyan-500/10 border border-cyan-400/20 flex items-center justify-center">
+            <span id="radar-dot-bar" class="radar-ring relative h-3 w-3 rounded-full bg-zinc-600"></span>
+          </div>
+          <div>
+            <p class="text-sm font-bold">Live Poller</p>
+            <p id="poll-subtitle" class="text-[11px] text-zinc-500 font-mono">STOPPED · no auto-refresh</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="toggle-poller" class="btn-transition px-4 py-2 rounded-xl text-sm font-bold bg-cyan-500 text-obsidian hover:bg-cyan-400 flex items-center gap-2 shadow-lg shadow-cyan-500/20">
+            <i data-lucide="play" class="h-4 w-4"></i><span>Start Live Polling</span>
+          </button>
+          <button id="ping-all" class="btn-transition px-4 py-2 rounded-xl text-sm font-semibold glass-soft hover:text-emerald-300 flex items-center gap-2">
+            <i data-lucide="radio" class="h-4 w-4"></i> Ping All Now
+          </button>
+          <button data-open-add class="btn-transition px-4 py-2 rounded-xl text-sm font-semibold glass-soft hover:text-indigo-300 flex items-center gap-2">
+            <i data-lucide="plus" class="h-4 w-4"></i> Add Endpoint
+          </button>
+        </div>
+
+        <div class="xl:ml-auto flex items-center gap-4">
+          <div class="flex items-center gap-2">
+            <div class="relative h-9 w-9">
+              <svg viewBox="0 0 36 36" class="h-9 w-9 -rotate-90">
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#27272a" stroke-width="3" />
+                <circle id="countdown-ring" cx="18" cy="18" r="15" fill="none" stroke="#22d3ee" stroke-width="3"
+                        stroke-linecap="round" stroke-dasharray="94.25" stroke-dashoffset="94.25" />
+              </svg>
+              <span id="countdown-text" class="absolute inset-0 flex items-center justify-center text-[10px] font-mono text-zinc-400">--</span>
+            </div>
+            <div class="text-[11px] leading-tight">
+              <p class="text-zinc-400 font-semibold">Auto-refresh</p>
+              <p class="text-zinc-600 font-mono">UI · 10s cycle</p>
+            </div>
+          </div>
+          <div class="hidden lg:flex items-center gap-2 text-[11px] font-mono text-zinc-500 border-l border-white/5 pl-4">
+            <span class="h-2 w-2 rounded-full bg-emerald-400"></span> HEALTHY
+            <span class="h-2 w-2 rounded-full bg-amber-400 ml-2"></span> DEGRADED
+            <span class="h-2 w-2 rounded-full bg-rose-500 ml-2"></span> DOWN
+          </div>
+        </div>
+      </div>
+
+      <!-- Matrix header -->
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h2 class="text-base font-bold flex items-center gap-2"><i data-lucide="grid-2x2" class="h-4 w-4 text-cyan-300"></i> Live Endpoint Matrix</h2>
+          <p class="text-xs text-zinc-500 mt-0.5">Last 20 checks per target · click through for full analytics</p>
+        </div>
+        <div class="flex items-center gap-1 p-1 rounded-lg bg-black/30 border border-white/5">
+          <button data-layout="grid" class="layout-tab pill-active btn-transition px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5"><i data-lucide="layout-grid" class="h-3.5 w-3.5"></i> Cards</button>
+          <button data-layout="list" class="layout-tab btn-transition px-3 py-1.5 rounded-md text-xs font-semibold text-zinc-400 flex items-center gap-1.5"><i data-lucide="list" class="h-3.5 w-3.5"></i> Grid</button>
+        </div>
+      </div>
+      <div id="endpoint-matrix" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- ============================ VIEW 2: LATENCY LAB ============================ -->
+    <section id="view-lab" class="view">
+      <div class="glass rounded-2xl p-5 mb-4 flex flex-wrap items-center gap-3">
+        <div>
+          <h2 class="text-base font-bold flex items-center gap-2"><i data-lucide="flask-conical" class="h-4 w-4 text-indigo-300"></i> Latency Lab</h2>
+          <p class="text-xs text-zinc-500 mt-0.5">Overlay latency traces, compare percentiles, inspect status mix</p>
+        </div>
+        <div class="ml-auto flex flex-wrap items-center gap-2">
+          <select id="lab-endpoint" class="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-zinc-200 outline-none focus:border-cyan-400/50"></select>
+          <div id="lab-window" class="flex items-center gap-1 p-1 rounded-lg bg-black/30 border border-white/5">
+            <button data-window="20" class="window-tab pill-active btn-transition px-3 py-1.5 rounded-md text-xs font-semibold">20</button>
+            <button data-window="50" class="window-tab btn-transition px-3 py-1.5 rounded-md text-xs font-semibold text-zinc-400">50</button>
+            <button data-window="100" class="window-tab btn-transition px-3 py-1.5 rounded-md text-xs font-semibold text-zinc-400">100</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        <div class="glass rounded-2xl p-4 xl:col-span-2">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold">Latency over time <span class="text-zinc-500 font-normal font-mono">(ms)</span></h3>
+            <div class="flex items-center gap-3 text-[10px] font-mono text-zinc-500">
+              <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-emerald-400"></span> OK</span>
+              <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-amber-400"></span> RETRIED</span>
+              <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-rose-500"></span> FAILED</span>
+            </div>
+          </div>
+          <div class="h-[320px]"><canvas id="latency-chart"></canvas></div>
+        </div>
+        <div class="glass rounded-2xl p-4">
+          <h3 class="text-sm font-bold mb-3">Status distribution</h3>
+          <div class="h-[320px]"><canvas id="status-chart"></canvas></div>
+        </div>
+        <div class="glass rounded-2xl p-4 xl:col-span-3">
+          <h3 class="text-sm font-bold mb-1">Percentile comparison</h3>
+          <p class="text-[11px] text-zinc-500 mb-3">p50 / p95 / p99 (ms) across every monitored endpoint</p>
+          <div class="h-[300px]"><canvas id="percentile-chart"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ VIEW 3: WATERFALL ============================ -->
+    <section id="view-waterfall" class="view">
+      <div class="glass rounded-2xl p-5 mb-4 flex flex-wrap items-center gap-3">
+        <div>
+          <h2 class="text-base font-bold flex items-center gap-2"><i data-lucide="waves" class="h-4 w-4 text-rose-300"></i> Retry & Incident Waterfall</h2>
+          <p class="text-xs text-zinc-500 mt-0.5">Chronological probe feed · latency bars scaled to the slowest check</p>
+        </div>
+        <div id="waterfall-filter" class="ml-auto flex items-center gap-1 p-1 rounded-lg bg-black/30 border border-white/5">
+          <button data-filter="all" class="wf-tab pill-active btn-transition px-3 py-1.5 rounded-md text-xs font-semibold">All</button>
+          <button data-filter="failures" class="wf-tab btn-transition px-3 py-1.5 rounded-md text-xs font-semibold text-zinc-400">Failures only</button>
+          <button data-filter="retried" class="wf-tab btn-transition px-3 py-1.5 rounded-md text-xs font-semibold text-zinc-400">Retried only</button>
+        </div>
+      </div>
+      <div class="glass rounded-2xl overflow-hidden">
+        <div class="grid grid-cols-[1.4fr_.7fr_.8fr_1.6fr] gap-4 px-5 py-3 text-[10px] font-mono uppercase tracking-wider text-zinc-500 border-b border-white/5 bg-black/20">
+          <span>Endpoint / Time</span><span>Result</span><span>Attempts</span><span>Latency (relative)</span>
+        </div>
+        <div id="waterfall-list" class="divide-y divide-white/5 max-h-[640px] overflow-y-auto scroll-thin"></div>
+      </div>
+    </section>
+
+    <!-- ============================ VIEW 4: ENDPOINTS & CHAOS ============================ -->
+    <section id="view-endpoints" class="view">
+      <div class="glass rounded-2xl p-5 mb-4">
+        <div class="flex flex-wrap items-center gap-3 mb-4">
+          <div>
+            <h2 class="text-base font-bold flex items-center gap-2"><i data-lucide="sliders-horizontal" class="h-4 w-4 text-indigo-300"></i> Endpoint Management</h2>
+            <p class="text-xs text-zinc-500 mt-0.5">Edit intervals, timeouts, retries · chaos-test against local mocks</p>
+          </div>
+          <button data-open-add class="btn-transition ml-auto px-4 py-2 rounded-xl text-sm font-semibold bg-indigo-500 text-white hover:bg-indigo-400 flex items-center gap-2 shadow-lg shadow-indigo-500/20">
+            <i data-lucide="plus" class="h-4 w-4"></i> New Endpoint
+          </button>
+        </div>
+
+        <!-- Chaos simulator presets -->
+        <div class="rounded-xl border border-dashed border-white/10 bg-black/20 p-3">
+          <p class="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mb-2 flex items-center gap-1.5"><i data-lucide="zap" class="h-3.5 w-3.5 text-amber-300"></i> Demo presets / quick-add chaos</p>
+          <div id="chaos-presets" class="flex flex-wrap gap-2"></div>
+        </div>
+      </div>
+
+      <div class="glass rounded-2xl overflow-x-auto">
+        <table class="w-full min-w-[960px] text-sm">
+          <thead>
+            <tr class="text-[10px] font-mono uppercase tracking-wider text-zinc-500 border-b border-white/5 bg-black/20">
+              <th class="text-left px-5 py-3 font-semibold">Endpoint</th>
+              <th class="text-left px-4 py-3 font-semibold">Interval</th>
+              <th class="text-left px-4 py-3 font-semibold">Timeout</th>
+              <th class="text-left px-4 py-3 font-semibold">Retries</th>
+              <th class="text-left px-4 py-3 font-semibold">State</th>
+              <th class="text-right px-5 py-3 font-semibold">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="endpoint-table" class="divide-y divide-white/5"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="mt-8 pb-4 text-center text-[10px] font-mono text-zinc-700">
+      PulseCheck · local-first reliability monitor · <span class="text-zinc-600">/api · /mock · /docs</span>
+    </footer>
+  </div>
+
+  <!-- Add/Edit modal -->
+  <div id="endpoint-modal" class="hidden fixed inset-0 z-40 items-center justify-center p-4">
+    <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" data-close-modal></div>
+    <div class="glass relative w-full max-w-lg rounded-2xl p-5 view-active">
+      <div class="flex items-start justify-between mb-4">
+        <div>
+          <h3 id="modal-title" class="text-base font-bold">Add endpoint</h3>
+          <p class="text-xs text-zinc-500 mt-0.5">Monitor any HTTP endpoint or webhook</p>
+        </div>
+        <button data-close-modal class="btn-transition h-8 w-8 rounded-lg glass-soft flex items-center justify-center text-zinc-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
+      </div>
+      <form id="endpoint-form" class="space-y-3">
+        <input type="hidden" id="form-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label class="block"><span class="text-[11px] text-zinc-400">Name</span>
+            <input id="form-name" required class="mt-1 w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm outline-none focus:border-cyan-400/50" placeholder="Payments API" /></label>
+          <label class="block"><span class="text-[11px] text-zinc-400">Method</span>
+            <select id="form-method" class="mt-1 w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm outline-none focus:border-cyan-400/50">
+              <option>GET</option><option>POST</option><option>HEAD</option><option>PUT</option>
+            </select></label>
+        </div>
+        <label class="block"><span class="text-[11px] text-zinc-400">URL</span>
+          <input id="form-url" required type="url" class="mt-1 w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm font-mono text-xs outline-none focus:border-cyan-400/50" placeholder="http://127.0.0.1:8000/mock/fast" /></label>
+        <div class="grid grid-cols-3 gap-3">
+          <label class="block"><span class="text-[11px] text-zinc-400">Interval (s)</span>
+            <input id="form-interval" type="number" min="5" max="3600" value="60" class="mt-1 w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm num outline-none focus:border-cyan-400/50" /></label>
+          <label class="block"><span class="text-[11px] text-zinc-400">Timeout (s)</span>
+            <input id="form-timeout" type="number" min="0.1" max="120" step="0.1" value="10" class="mt-1 w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm num outline-none focus:border-cyan-400/50" /></label>
+          <label class="block"><span class="text-[11px] text-zinc-400">Max retries</span>
+            <input id="form-retries" type="number" min="0" max="10" value="0" class="mt-1 w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm num outline-none focus:border-cyan-400/50" /></label>
+        </div>
+        <div class="flex items-center gap-2 pt-2">
+          <button type="submit" class="btn-transition flex-1 px-4 py-2.5 rounded-xl text-sm font-bold bg-cyan-500 text-obsidian hover:bg-cyan-400">Save endpoint</button>
+          <button type="button" data-close-modal class="btn-transition px-4 py-2.5 rounded-xl text-sm font-semibold glass-soft hover:text-white">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // ======================= State & helpers =======================
+    const state = {
+      view: 'deck',
+      layout: 'grid',
+      endpoints: [],
+      summary: null,
+      poller: { running: false },
+      labWindow: 20,
+      labEndpointId: null,
+      wfFilter: 'all',
+      logsByEndpoint: new Map(),
+      charts: {},
+      countdown: 10,
+    };
+
+    const $ = (sel, root = document) => root.querySelector(sel);
+    const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const fmt = (v, digits = 1) => (v === null || v === undefined || Number.isNaN(Number(v))) ? '—' : Number(v).toFixed(digits);
+    const fmtInt = (v) => (v === null || v === undefined) ? '—' : Number(v).toLocaleString();
+    const fmtTime = (iso) => {
+      if (!iso) return '—';
+      const d = new Date(iso.endsWith('Z') ? iso : iso + 'Z');
+      return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleTimeString([], {hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit'});
+    };
+    const methodColor = (m) => ({GET:'text-emerald-300 border-emerald-400/25 bg-emerald-400/10', POST:'text-cyan-300 border-cyan-400/25 bg-cyan-400/10', HEAD:'text-indigo-300 border-indigo-400/25 bg-indigo-400/10', PUT:'text-amber-300 border-amber-400/25 bg-amber-400/10'}[m] || 'text-zinc-300 border-white/10 bg-white/5');
+    const statusTone = (log) => {
+      if (!log) return {label:'NO DATA', color:'text-zinc-400', bg:'bg-zinc-500/10', border:'border-white/10', hex:'#71717a'};
+      if (!log.is_success) return {label:'DOWN', color:'text-rose-300', bg:'bg-rose-500/10', border:'border-rose-400/25', hex:'#f43f5e'};
+      if (Number(log.attempts) > 1) return {label:'RETRIED', color:'text-amber-300', bg:'bg-amber-500/10', border:'border-amber-400/25', hex:'#f59e0b'};
+      if (Number(log.status_code) >= 400) return {label:'DEGRADED', color:'text-amber-300', bg:'bg-amber-500/10', border:'border-amber-400/25', hex:'#f59e0b'};
+      return {label:'HEALTHY', color:'text-emerald-300', bg:'bg-emerald-500/10', border:'border-emerald-400/25', hex:'#10b981'};
+    };
+
+    async function api(path, options = {}) {
+      const res = await fetch(path, {
+        headers: {'Content-Type': 'application/json', ...(options.headers || {})},
+        ...options,
+      });
+      const text = await res.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch { data = {detail: text}; }
+      if (!res.ok) throw new Error(data?.detail || `Request failed (${res.status})`);
+      return data;
+    }
+
+    function toast(message, tone = 'info') {
+      const tones = {
+        info: 'border-cyan-400/30 text-cyan-200 glow-cyan',
+        success: 'border-emerald-400/30 text-emerald-200 glow-emerald',
+        error: 'border-rose-400/30 text-rose-200 glow-crimson',
+      };
+      const icons = {info:'info', success:'check-circle-2', error:'triangle-alert'};
+      const el = document.createElement('div');
+      el.className = `toast-enter glass ${tones[tone]} rounded-xl px-4 py-3 flex items-start gap-3 text-sm`;
+      el.innerHTML = `<i data-lucide="${icons[tone]}" class="h-4 w-4 mt-0.5 shrink-0"></i><span class="flex-1">${esc(message)}</span><button class="text-zinc-500 hover:text-white"><i data-lucide="x" class="h-3.5 w-3.5"></i></button>`;
+      $('#toast-stack').appendChild(el);
+      createIcons(el);
+      const close = () => { el.style.opacity = '0'; el.style.transform = 'translateY(6px)'; setTimeout(() => el.remove(), 180); };
+      $('button', el).addEventListener('click', close);
+      setTimeout(close, 4200);
+    }
+
+    function createIcons(root = document) {
+      if (window.lucide) lucide.createIcons({attrs: {'stroke-width': 1.8}, nameAttr: 'data-lucide', root});
+    }
+
+    // ======================= Views =======================
+    function switchView(view) {
+      state.view = view;
+      $$('.view-tab').forEach((b) => {
+        const active = b.dataset.view === view;
+        b.classList.toggle('pill-active', active);
+        b.classList.toggle('text-zinc-400', !active);
+      });
+      $$('.view').forEach((v) => {
+        const active = v.id === `view-${view}`;
+        v.classList.toggle('active', active);
+        v.classList.toggle('view-active', active);
+      });
+      if (view === 'lab') renderLab();
+      if (view === 'waterfall') renderWaterfall();
+      if (view === 'endpoints') renderEndpointTable();
+    }
+
+    // ======================= Data loading =======================
+    async function loadAll({silent = false} = {}) {
+      try {
+        const [endpoints, summary, status] = await Promise.all([
+          api('/api/endpoints'), api('/api/summary'), api('/api/poller/status'),
+        ]);
+        state.endpoints = endpoints;
+        state.summary = summary;
+        state.poller = status;
+        renderKpis();
+        renderPollerControl();
+        renderMatrix();
+        renderEndpointTable();
+        renderLabControls();
+        renderLab();
+        renderWaterfall();
+        renderChaosPresets();
+        updateCountdownUI();
+      } catch (e) {
+        if (!silent) toast(`Failed to load data: ${e.message}`, 'error');
+      }
+    }
+
+    async function loadLogs(endpointId, limit = 200) {
+      try {
+        const data = await api(`/api/endpoints/${endpointId}/logs?limit=${limit}`);
+        state.logsByEndpoint.set(endpointId, data.logs || []);
+        return data.logs || [];
+      } catch { return []; }
+    }
+
+    async function loadAllLogs(limit = 100) {
+      await Promise.all(state.endpoints.map((ep) => loadLogs(ep.id, limit)));
+      renderMatrix();
+      if (state.view === 'lab') renderLab();
+      if (state.view === 'waterfall') renderWaterfall();
+    }
+
+    // ======================= Render: KPIs & poller =======================
+    function renderKpis() {
+      const s = state.summary || {};
+      const kpis = [
+        {label:'TOTAL PROBES', value:fmtInt(s.total_checks), sub:`${fmtInt(s.total_endpoints)} endpoints · ${fmtInt(s.active_endpoints)} active`, icon:'radar', tone:'cyan', glow:'glow-cyan', text:'text-cyan-300'},
+        {label:'OVERALL UPTIME', value:(s.overall_uptime_percent == null ? '—' : `${fmt(s.overall_uptime_percent, 2)}%`), sub:'success rate · all checks', icon:'shield-check', tone:'emerald', glow:'glow-emerald', text:'text-emerald-300'},
+        {label:'AVG P95 LATENCY', value:(s.avg_p95_ms == null ? '—' : `${fmt(s.avg_p95_ms)} ms`), sub:'mean of per-endpoint p95', icon:'timer', tone:'indigo', glow:'glow-cyan', text:'text-indigo-300'},
+        {label:'ACTIVE INCIDENTS', value:fmtInt(s.active_incident_count), sub:'latest check failed · active targets', icon:'siren', tone:'rose', glow:(s.active_incident_count ? 'glow-crimson' : ''), text:(s.active_incident_count ? 'text-rose-300' : 'text-zinc-300')},
+      ];
+      $('#kpi-grid').innerHTML = kpis.map((k) => `
+        <div class="glass rounded-2xl p-4 ${k.glow}">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">${k.label}</span>
+            <i data-lucide="${k.icon}" class="h-4 w-4 ${k.text} opacity-80"></i>
+          </div>
+          <div class="num text-2xl font-extrabold mt-3 ${k.text}">${k.value}</div>
+          <div class="text-[11px] text-zinc-500 mt-1 truncate">${esc(k.sub)}</div>
+        </div>`).join('');
+      createIcons($('#kpi-grid'));
+    }
+
+    function renderPollerControl() {
+      const running = !!state.poller?.running;
+      const btn = $('#toggle-poller');
+      btn.innerHTML = running
+        ? `<i data-lucide="square" class="h-4 w-4"></i><span>Stop Live Polling</span>`
+        : `<i data-lucide="play" class="h-4 w-4"></i><span>Start Live Polling</span>`;
+      btn.className = running
+        ? 'btn-transition px-4 py-2 rounded-xl text-sm font-bold bg-rose-500 text-white hover:bg-rose-400 flex items-center gap-2 shadow-lg shadow-rose-500/20'
+        : 'btn-transition px-4 py-2 rounded-xl text-sm font-bold bg-cyan-500 text-obsidian hover:bg-cyan-400 flex items-center gap-2 shadow-lg shadow-cyan-500/20';
+      $('#poll-status-text').textContent = running ? 'POLLER LIVE' : 'POLLER OFF';
+      $('#poll-subtitle').textContent = running ? 'RUNNING · auto-refresh armed' : 'STOPPED · no auto-refresh';
+      [$('#radar-dot'), $('#radar-dot-bar')].forEach((d) => {
+        d.className = `${running ? 'radar-ring ' : ''}relative inline-flex h-2.5 w-2.5 rounded-full ${running ? 'bg-emerald-400 text-emerald-400' : 'bg-zinc-600'}`;
+      });
+      createIcons(btn);
+    }
+
+    // ======================= Render: Command Deck matrix =======================
+    function renderMatrix() {
+      const root = $('#endpoint-matrix');
+      root.className = state.layout === 'grid'
+        ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4'
+        : 'grid grid-cols-1 gap-3';
+      if (!state.endpoints.length) {
+        root.innerHTML = emptyState('No endpoints yet', 'Add an endpoint or use a chaos preset to start probing.', 'plus');
+        createIcons(root);
+        return;
+      }
+      root.innerHTML = state.endpoints.map((ep) => endpointCard(ep)).join('');
+      createIcons(root);
+    }
+
+    function endpointCard(ep) {
+      const logs = state.logsByEndpoint.get(ep.id) || [];
+      const sparkLogs = logs.slice(0, 20).slice().reverse();
+      const latest = ep.latest_check || logs[0] || null;
+      const tone = statusTone(latest);
+      const uptime = ep.metrics?.uptime_percent;
+      const p50 = ep.metrics?.p50_ms, p95 = ep.metrics?.p95_ms, p99 = ep.metrics?.p99_ms;
+      const bars = sparkLogs.length
+        ? sparkLogs.map((l) => {
+            const h = Math.max(6, Math.min(100, (Number(l.latency_ms) || (l.is_success ? 20 : 90))));
+            const color = !l.is_success ? 'bg-rose-500' : Number(l.attempts) > 1 ? 'bg-amber-400' : 'bg-emerald-400';
+            return `<div class="flex-1 ${color} rounded-sm opacity-80 hover:opacity-100 transition-all" style="height:${h}%" title="${esc(fmtTime(l.checked_at))} · ${esc(l.status_code ?? 'ERR')}"></div>`;
+          }).join('')
+        : `<div class="text-[10px] font-mono text-zinc-600 self-end">awaiting first probe…</div>`;
+
+      return `
+        <div class="glass rounded-2xl p-4 ${tone.glow || ''} flex flex-col gap-3">
+          <div class="flex items-start gap-3">
+            <span class="orb mt-1 h-3 w-3 rounded-full shrink-0 ${tone.color.replace('text-','bg-')}"></span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h3 class="font-bold text-sm truncate">${esc(ep.name)}</h3>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded border ${methodColor(ep.method)}">${esc(ep.method)}</span>
+                ${ep.is_active ? '' : `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/10 text-zinc-400">PAUSED</span>`}
+              </div>
+              <p class="text-[11px] font-mono text-zinc-500 truncate mt-1" title="${esc(ep.url)}">${esc(ep.url)}</p>
+            </div>
+            <span class="text-[10px] font-mono px-2 py-1 rounded-md border ${tone.border} ${tone.bg} ${tone.color}">${tone.label}</span>
+          </div>
+
+          <div class="h-16 flex items-end gap-[3px] rounded-lg bg-black/25 border border-white/5 px-2 py-2">
+            ${bars}
+          </div>
+
+          <div class="grid grid-cols-4 gap-2">
+            ${miniStat('UPTIME', uptime == null ? '—' : `${fmt(uptime)}%`, 'text-emerald-300')}
+            ${miniStat('P50', p50 == null ? '—' : fmt(p50, 0), 'text-zinc-200')}
+            ${miniStat('P95', p95 == null ? '—' : fmt(p95, 0), 'text-amber-200')}
+            ${miniStat('P99', p99 == null ? '—' : fmt(p99, 0), 'text-rose-200')}
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap text-[10px] font-mono">
+            <span class="px-2 py-1 rounded-md bg-white/5 border border-white/10 text-zinc-400">${fmtInt(ep.interval_seconds)}s interval</span>
+            <span class="px-2 py-1 rounded-md bg-white/5 border border-white/10 text-zinc-400">${fmt(ep.timeout_seconds)}s timeout</span>
+            <span class="px-2 py-1 rounded-md ${Number(latest?.attempts || 1) > 1 ? 'bg-amber-500/10 border-amber-400/25 text-amber-300' : 'bg-white/5 border-white/10 text-zinc-400'}">${fmtInt(latest?.attempts || 1)} att${Number(latest?.attempts || 1) === 1 ? 'empt' : 'empts'}</span>
+            <span class="ml-auto text-zinc-600">${esc(fmtTime(latest?.checked_at))}</span>
+          </div>
+
+          <div class="flex items-center gap-2 pt-1 border-t border-white/5">
+            <button data-ping="${ep.id}" class="btn-transition px-2.5 py-1.5 rounded-lg text-xs font-semibold glass-soft hover:text-emerald-300 flex items-center gap-1.5"><i data-lucide="zap" class="h-3.5 w-3.5"></i> Ping</button>
+            <button data-pause="${ep.id}" data-active="${ep.is_active}" class="btn-transition px-2.5 py-1.5 rounded-lg text-xs font-semibold glass-soft hover:text-cyan-300 flex items-center gap-1.5"><i data-lucide="${ep.is_active ? 'pause' : 'play'}" class="h-3.5 w-3.5"></i> ${ep.is_active ? 'Pause' : 'Resume'}</button>
+            <button data-open-lab="${ep.id}" class="btn-transition px-2.5 py-1.5 rounded-lg text-xs font-semibold glass-soft hover:text-indigo-300 flex items-center gap-1.5"><i data-lucide="chart-line" class="h-3.5 w-3.5"></i> Analyze</button>
+            <button data-delete="${ep.id}" class="btn-transition ml-auto px-2.5 py-1.5 rounded-lg text-xs font-semibold glass-soft hover:text-rose-300 flex items-center gap-1.5"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button>
+          </div>
+        </div>`;
+    }
+
+    function miniStat(label, value, color) {
+      return `<div class="rounded-lg bg-black/25 border border-white/5 px-2 py-1.5">
+        <div class="text-[9px] font-mono text-zinc-600">${label}</div>
+        <div class="num text-sm font-bold ${color}">${value}</div>
+      </div>`;
+    }
+
+    function emptyState(title, subtitle, icon) {
+      return `<div class="col-span-full glass-soft rounded-2xl p-10 flex flex-col items-center justify-center text-center">
+        <div class="h-12 w-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center mb-3"><i data-lucide="${icon}" class="h-5 w-5 text-zinc-500"></i></div>
+        <p class="font-semibold text-zinc-300">${esc(title)}</p>
+        <p class="text-xs text-zinc-500 mt-1">${esc(subtitle)}</p>
+      </div>`;
+    }
+
+    // ======================= Render: Latency Lab =======================
+    function renderLabControls() {
+      const select = $('#lab-endpoint');
+      const prev = select.value || state.labEndpointId;
+      select.innerHTML = state.endpoints.map((ep) => `<option value="${ep.id}">${esc(ep.name)}</option>`).join('');
+      if (prev && state.endpoints.some((ep) => String(ep.id) === String(prev))) select.value = String(prev);
+      else if (state.endpoints.length) select.value = String(state.endpoints[0].id);
+      state.labEndpointId = select.value ? Number(select.value) : null;
+    }
+
+    function destroyChart(key) {
+      if (state.charts[key]) { state.charts[key].destroy(); delete state.charts[key]; }
+    }
+
+    function chartDefaults() {
+      return {
+        responsive: true, maintainAspectRatio: false,
+        interaction: {mode:'index', intersect:false},
+        plugins: {
+          legend: {labels:{color:'#a1a1aa', font:{family:'JetBrains Mono', size:10}, boxWidth:10}},
+          tooltip: {backgroundColor:'#18181b', borderColor:'#3f3f46', borderWidth:1, titleColor:'#e4e4e7', bodyColor:'#a1a1aa', padding:10},
+        },
+        scales: {
+          x: {grid:{color:'rgba(255,255,255,.04)'}, ticks:{color:'#71717a', font:{family:'JetBrains Mono', size:9}, maxRotation:0}},
+          y: {grid:{color:'rgba(255,255,255,.04)'}, ticks:{color:'#71717a', font:{family:'JetBrains Mono', size:9}, callback:(v)=>`${v}ms`}, beginAtZero:true},
+        },
+      };
+    }
+
+    async function renderLab() {
+      if (!state.endpoints.length) return;
+      if (!state.labEndpointId) renderLabControls();
+      const epId = state.labEndpointId;
+      if (!epId) return;
+      const logs = (await loadLogs(epId, 100)).slice(0, state.labWindow).slice().reverse();
+      const labels = logs.map((l) => fmtTime(l.checked_at));
+      const values = logs.map((l) => Number(l.latency_ms) || 0);
+      const colors = logs.map((l) => !l.is_success ? '#f43f5e' : Number(l.attempts) > 1 ? '#f59e0b' : '#10b981');
+      const statusCounts = {ok:0, client:0, server:0, timeout:0};
+      logs.forEach((l) => {
+        if (l.status_code == null) statusCounts.timeout++;
+        else if (l.status_code >= 500) statusCounts.server++;
+        else if (l.status_code >= 400) statusCounts.client++;
+        else statusCounts.ok++;
+      });
+
+      destroyChart('latency');
+      const cfg = chartDefaults();
+      cfg.plugins.annotation = undefined;
+      cfg.scales.y.suggestedMax = Math.max(100, ...values) * 1.2;
+      state.charts.latency = new Chart($('#latency-chart'), {
+        type:'line',
+        data: {labels, datasets:[{
+          label:`Latency · ${(state.endpoints.find((e)=>e.id===epId)||{}).name||''}`,
+          data: values, borderColor:'#22d3ee', backgroundColor:'rgba(34,211,238,.08)',
+          pointBackgroundColor: colors, pointBorderColor: colors, pointRadius:3.5, pointHoverRadius:6,
+          tension:.28, fill:true, borderWidth:2,
+        }]},
+        options: cfg,
+      });
+
+      destroyChart('status');
+      state.charts.status = new Chart($('#status-chart'), {
+        type:'doughnut',
+        data: {
+          labels:['2xx / 3xx OK','4xx Client','5xx Server','Timeout / No response'],
+          datasets:[{data:[statusCounts.ok,statusCounts.client,statusCounts.server,statusCounts.timeout], backgroundColor:['#10b981','#f59e0b','#f43f5e','#71717a'], borderColor:'#111118', borderWidth:3, hoverOffset:6}],
+        },
+        options: {responsive:true, maintainAspectRatio:false, cutout:'68%', plugins:{legend:{position:'bottom', labels:{color:'#a1a1aa', font:{family:'JetBrains Mono', size:10}, boxWidth:10, padding:10}}, tooltip:cfg.plugins.tooltip}},
+      });
+
+      destroyChart('percentile');
+      const pcfg = chartDefaults();
+      state.charts.percentile = new Chart($('#percentile-chart'), {
+        type:'bar',
+        data:{
+          labels: state.endpoints.map((e)=>e.name),
+          datasets:[
+            {label:'p50', data:state.endpoints.map((e)=>e.metrics?.p50_ms ?? 0), backgroundColor:'rgba(16,185,129,.75)', borderRadius:4},
+            {label:'p95', data:state.endpoints.map((e)=>e.metrics?.p95_ms ?? 0), backgroundColor:'rgba(245,158,11,.75)', borderRadius:4},
+            {label:'p99', data:state.endpoints.map((e)=>e.metrics?.p99_ms ?? 0), backgroundColor:'rgba(244,63,94,.75)', borderRadius:4},
+          ],
+        },
+        options: pcfg,
+      });
+    }
+
+    // ======================= Render: Waterfall =======================
+    async function renderWaterfall() {
+      const root = $('#waterfall-list');
+      const all = [];
+      for (const ep of state.endpoints) {
+        const logs = state.logsByEndpoint.get(ep.id) || [];
+        logs.forEach((l) => all.push({...l, endpoint_name:ep.name}));
+      }
+      all.sort((a,b) => new Date(b.checked_at) - new Date(a.checked_at));
+
+      let filtered = all;
+      if (state.wfFilter === 'failures') filtered = all.filter((l) => !l.is_success);
+      if (state.wfFilter === 'retried') filtered = all.filter((l) => Number(l.attempts) > 1);
+
+      if (!filtered.length) {
+        root.innerHTML = emptyState('No matching checks', 'Trigger a ping or switch the filter to see traffic here.', 'waves');
+        createIcons(root);
+        return;
+      }
+
+      const maxLatency = Math.max(1, ...filtered.map((l)=>Number(l.latency_ms)||0));
+      root.innerHTML = filtered.slice(0, 200).map((l) => {
+        const tone = statusTone(l);
+        const attempts = Number(l.attempts) || 1;
+        const attemptLabel = attempts === 1
+          ? `<span class="text-zinc-300">1 attempt</span>`
+          : `<span class="text-amber-300">${attempts} attempts</span>${l.is_success ? '<span class="text-emerald-300 ml-1">— recovered!</span>' : '<span class="text-rose-300 ml-1">— exhausted</span>'}`;
+        const width = Math.max(2, ((Number(l.latency_ms)||0) / maxLatency) * 100);
+        return `
+          <div class="grid grid-cols-[1.4fr_.7fr_.8fr_1.6fr] gap-4 px-5 py-3 items-center hover:bg-white/[0.02] transition-colors">
+            <div class="min-w-0">
+              <p class="text-sm font-semibold truncate">${esc(l.endpoint_name)}</p>
+              <p class="text-[10px] font-mono text-zinc-500">${esc(fmtTime(l.checked_at))} · ${esc(l.status_code ?? 'NO RESPONSE')}</p>
+            </div>
+            <div><span class="text-[10px] font-mono px-2 py-1 rounded-md border ${tone.border} ${tone.bg} ${tone.color}">${tone.label}</span></div>
+            <div class="text-xs font-mono">${attemptLabel}</div>
+            <div>
+              <div class="flex items-center gap-2">
+                <div class="bar-track flex-1 h-2.5"><div class="h-full rounded-full ${!l.is_success ? 'bg-rose-500' : attempts > 1 ? 'bg-amber-400' : 'bg-emerald-400'}" style="width:${width}%"></div></div>
+                <span class="num text-xs w-20 text-right ${!l.is_success ? 'text-rose-300' : 'text-zinc-300'}">${fmt(l.latency_ms)} ms</span>
+              </div>
+              ${l.error_message ? `<p class="text-[10px] font-mono text-zinc-600 mt-1 truncate" title="${esc(l.error_message)}">${esc(l.error_message)}</p>` : ''}
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    // ======================= Render: Endpoints management =======================
+    function renderEndpointTable() {
+      const tbody = $('#endpoint-table');
+      if (!state.endpoints.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="p-8 text-center text-sm text-zinc-500">No endpoints configured. Add one above.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = state.endpoints.map((ep) => `
+        <tr class="hover:bg-white/[0.02] transition-colors">
+          <td class="px-5 py-3">
+            <div class="font-semibold flex items-center gap-2"><span class="orb h-2 w-2 rounded-full ${ep.is_active ? 'bg-emerald-400 text-emerald-400' : 'bg-zinc-600'}"></span>${esc(ep.name)}</div>
+            <div class="text-[11px] font-mono text-zinc-500 truncate max-w-md mt-0.5">${esc(ep.method)} ${esc(ep.url)}</div>
+          </td>
+          <td class="px-4 py-3 num text-zinc-300">${fmtInt(ep.interval_seconds)}s</td>
+          <td class="px-4 py-3 num text-zinc-300">${fmt(ep.timeout_seconds)}s</td>
+          <td class="px-4 py-3 num ${ep.max_retries > 0 ? 'text-amber-300' : 'text-zinc-400'}">${fmtInt(ep.max_retries)}</td>
+          <td class="px-4 py-3"><span class="text-[10px] font-mono px-2 py-1 rounded-md border ${ep.is_active ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-300' : 'border-white/10 bg-white/5 text-zinc-400'}">${ep.is_active ? 'ACTIVE' : 'PAUSED'}</span></td>
+          <td class="px-5 py-3">
+            <div class="flex items-center justify-end gap-1.5">
+              <button data-edit="${ep.id}" class="btn-transition px-2.5 py-1.5 rounded-lg text-xs font-semibold glass-soft hover:text-cyan-300"><i data-lucide="pencil" class="h-3.5 w-3.5 inline mr-1"></i>Edit</button>
+              <button data-ping="${ep.id}" class="btn-transition px-2.5 py-1.5 rounded-lg text-xs font-semibold glass-soft hover:text-emerald-300"><i data-lucide="zap" class="h-3.5 w-3.5 inline mr-1"></i>Ping</button>
+              <button data-pause="${ep.id}" data-active="${ep.is_active}" class="btn-transition px-2.5 py-1.5 rounded-lg text-xs font-semibold glass-soft hover:text-indigo-300"><i data-lucide="${ep.is_active ? 'pause' : 'play'}" class="h-3.5 w-3.5 inline mr-1"></i>${ep.is_active ? 'Pause' : 'Resume'}</button>
+              <button data-delete="${ep.id}" class="btn-transition px-2.5 py-1.5 rounded-lg text-xs font-semibold glass-soft hover:text-rose-300"><i data-lucide="trash-2" class="h-3.5 w-3.5 inline"></i></button>
+            </div>
+          </td>
+        </tr>`).join('');
+      createIcons(tbody);
+    }
+
+    function renderChaosPresets() {
+      const base = window.location.origin;
+      const presets = [
+        {name:'Fast · 200 OK', path:'/mock/fast', retries:0, icon:'zap', tone:'emerald'},
+        {name:'Slow · 250–700ms', path:'/mock/slow', retries:1, icon:'turtle', tone:'amber'},
+        {name:'Flaky · 503 retries', path:'/mock/flaky', retries:2, icon:'shuffle', tone:'indigo'},
+        {name:'Down · 500 incident', path:'/mock/down', retries:2, icon:'skull', tone:'rose'},
+      ];
+      const tones = {emerald:'hover:border-emerald-400/40 hover:text-emerald-300', amber:'hover:border-amber-400/40 hover:text-amber-300', indigo:'hover:border-indigo-400/40 hover:text-indigo-300', rose:'hover:border-rose-400/40 hover:text-rose-300'};
+      $('#chaos-presets').innerHTML = presets.map((p) => `
+        <button data-preset='${JSON.stringify({name:`Mock: ${p.name}`, url:base+p.path, method:'GET', interval_seconds:15, timeout_seconds:5, max_retries:p.retries})}' class="btn-transition px-3 py-2 rounded-lg glass-soft text-xs font-semibold flex items-center gap-2 ${tones[p.tone]}">
+          <i data-lucide="${p.icon}" class="h-3.5 w-3.5"></i>${esc(p.name)}
+        </button>`).join('');
+      createIcons($('#chaos-presets'));
+    }
+
+    // ======================= Modal =======================
+    function openModal(endpoint = null) {
+      const modal = $('#endpoint-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      $('#modal-title').textContent = endpoint ? `Edit · ${endpoint.name}` : 'Add endpoint';
+      $('#form-id').value = endpoint?.id || '';
+      $('#form-name').value = endpoint?.name || '';
+      $('#form-method').value = endpoint?.method || 'GET';
+      $('#form-url').value = endpoint?.url || '';
+      $('#form-interval').value = endpoint?.interval_seconds || 60;
+      $('#form-timeout').value = endpoint?.timeout_seconds || 10;
+      $('#form-retries').value = endpoint?.max_retries || 0;
+      setTimeout(() => $('#form-name').focus(), 30);
+    }
+    function closeModal() {
+      const modal = $('#endpoint-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function submitForm(e) {
+      e.preventDefault();
+      const id = $('#form-id').value;
+      const payload = {
+        name: $('#form-name').value.trim(),
+        method: $('#form-method').value,
+        url: $('#form-url').value.trim(),
+        interval_seconds: Number($('#form-interval').value),
+        timeout_seconds: Number($('#form-timeout').value),
+        max_retries: Number($('#form-retries').value),
+      };
+      try {
+        if (id) { await api(`/api/endpoints/${id}`, {method:'PATCH', body:JSON.stringify(payload)}); toast('Endpoint updated', 'success'); }
+        else { await api('/api/endpoints', {method:'POST', body:JSON.stringify(payload)}); toast('Endpoint created', 'success'); }
+        closeModal();
+        await loadAll({silent:true});
+        await loadAllLogs(100);
+      } catch (err) { toast(`Save failed: ${err.message}`, 'error'); }
+    }
+
+    // ======================= Actions =======================
+    async function pingEndpoint(id) {
+      const btn = document.querySelector(`[data-ping="${id}"]`);
+      if (btn) { btn.disabled = true; btn.innerHTML = '<i data-lucide="loader-2" class="h-3.5 w-3.5 animate-spin"></i> Pinging'; createIcons(btn); }
+      try {
+        const res = await api(`/api/endpoints/${id}/ping`, {method:'POST'});
+        const r = res.result || {};
+        toast(`${r.is_success ? 'Ping OK' : 'Ping failed'} · ${r.attempts} attempt${r.attempts === 1 ? '' : 's'} · ${fmt(r.latency_ms)}ms`, r.is_success ? 'success' : 'error');
+        await loadAll({silent:true});
+        await loadAllLogs(100);
+      } catch (err) { toast(`Ping failed: ${err.message}`, 'error'); }
+      finally { if (btn) btn.disabled = false; }
+    }
+
+    async function pingAll() {
+      toast('Pinging all endpoints…', 'info');
+      const results = await Promise.allSettled(state.endpoints.map((ep) => api(`/api/endpoints/${ep.id}/ping`, {method:'POST'})));
+      const ok = results.filter((r) => r.status === 'fulfilled' && r.value?.result?.is_success).length;
+      await loadAll({silent:true});
+      await loadAllLogs(100);
+      toast(`${ok}/${results.length} healthy on manual ping`, ok === results.length ? 'success' : 'error');
+    }
+
+    async function togglePoller() {
+      try {
+        const action = state.poller?.running ? 'stop' : 'start';
+        const status = await api(`/api/poller/${action}`, {method:'POST'});
+        state.poller = status;
+        renderPollerControl();
+        toast(`Live polling ${status.running ? 'started' : 'stopped'}`, status.running ? 'success' : 'info');
+      } catch (err) { toast(`Poller error: ${err.message}`, 'error'); }
+    }
+
+    async function pauseEndpoint(id, active) {
+      try {
+        await api(`/api/endpoints/${id}`, {method:'PATCH', body:JSON.stringify({is_active: !active})});
+        toast(active ? 'Endpoint paused' : 'Endpoint resumed', 'success');
+        await loadAll({silent:true});
+      } catch (err) { toast(`Update failed: ${err.message}`, 'error'); }
+    }
+
+    async function deleteEndpoint(id) {
+      if (!window.confirm('Delete this endpoint and all of its logs?')) return;
+      try {
+        await api(`/api/endpoints/${id}`, {method:'DELETE'});
+        toast('Endpoint deleted', 'success');
+        await loadAll({silent:true});
+        await loadAllLogs(100);
+      } catch (err) { toast(`Delete failed: ${err.message}`, 'error'); }
+    }
+
+    async function addPreset(preset) {
+      try {
+        await api('/api/endpoints', {method:'POST', body:JSON.stringify(preset)});
+        toast(`${preset.name} added`, 'success');
+        await loadAll({silent:true});
+        await loadAllLogs(100);
+        await pingEndpoint(state.endpoints.at(-1)?.id);
+      } catch (err) { toast(`Preset failed: ${err.message}`, 'error'); }
+    }
+
+    // ======================= Countdown ring =======================
+    function updateCountdownUI() {
+      const running = !!state.poller?.running;
+      const ring = $('#countdown-ring');
+      const text = $('#countdown-text');
+      const circumference = 2 * Math.PI * 15;
+      const progress = running ? (state.countdown / 10) : 0;
+      ring.style.strokeDashoffset = String(circumference * (1 - progress));
+      ring.style.stroke = running ? '#22d3ee' : '#3f3f46';
+      text.textContent = running ? String(Math.max(0, state.countdown)) : '--';
+      text.classList.toggle('text-cyan-300', running);
+      text.classList.toggle('text-zinc-400', !running);
+    }
+
+    // ======================= Event wiring =======================
+    $$('.view-tab').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
+    $('#header-refresh').addEventListener('click', async () => { await loadAll(); await loadAllLogs(100); toast('Dashboard refreshed', 'info'); });
+    $('#toggle-poller').addEventListener('click', togglePoller);
+    $('#ping-all').addEventListener('click', pingAll);
+    $$('[data-open-add]').forEach((b) => b.addEventListener('click', () => openModal()));
+    $$('[data-close-modal]').forEach((b) => b.addEventListener('click', closeModal));
+    $('#endpoint-form').addEventListener('submit', submitForm);
+
+    $$('.layout-tab').forEach((b) => b.addEventListener('click', () => {
+      state.layout = b.dataset.layout;
+      $$('.layout-tab').forEach((t) => { t.classList.toggle('pill-active', t === b); t.classList.toggle('text-zinc-400', t !== b); });
+      renderMatrix();
+    }));
+    $$('.window-tab').forEach((b) => b.addEventListener('click', () => {
+      state.labWindow = Number(b.dataset.window);
+      $$('.window-tab').forEach((t) => { t.classList.toggle('pill-active', t === b); t.classList.toggle('text-zinc-400', t !== b); });
+      renderLab();
+    }));
+    $$('.wf-tab').forEach((b) => b.addEventListener('click', () => {
+      state.wfFilter = b.dataset.filter;
+      $$('.wf-tab').forEach((t) => { t.classList.toggle('pill-active', t === b); t.classList.toggle('text-zinc-400', t !== b); });
+      renderWaterfall();
+    }));
+
+    $('#lab-endpoint').addEventListener('change', (e) => { state.labEndpointId = Number(e.target.value); renderLab(); });
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      if (btn.dataset.ping) pingEndpoint(Number(btn.dataset.ping));
+      else if (btn.dataset.pause) pauseEndpoint(Number(btn.dataset.pause), btn.dataset.active === 'true');
+      else if (btn.dataset.delete) deleteEndpoint(Number(btn.dataset.delete));
+      else if (btn.dataset.edit) {
+        const ep = state.endpoints.find((x) => x.id === Number(btn.dataset.edit));
+        if (ep) openModal(ep);
+      } else if (btn.dataset.openLab) {
+        state.labEndpointId = Number(btn.dataset.openLab);
+        switchView('lab');
+        renderLabControls();
+        $('#lab-endpoint').value = String(state.labEndpointId);
+        renderLab();
+      } else if (btn.dataset.preset) {
+        addPreset(JSON.parse(btn.dataset.preset));
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModal();
+      if (e.key >= '1' && e.key <= '4' && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) {
+        switchView(['deck','lab','waterfall','endpoints'][Number(e.key) - 1]);
+      }
+    });
+
+    // ======================= Boot =======================
+    (async function boot() {
+      createIcons();
+      await loadAll({silent:false});
+      await loadAllLogs(100);
+
+      // UI refresh countdown; backend poller runs independently.
+      setInterval(() => {
+        if (!state.poller?.running) { updateCountdownUI(); return; }
+        state.countdown -= 1;
+        if (state.countdown <= 0) {
+          state.countdown = 10;
+          loadAll({silent:true}).then(() => loadAllLogs(100));
+        }
+        updateCountdownUI();
+      }, 1000);
+
+      // Poll poller status every few seconds for external start/stop changes.
+      setInterval(async () => {
+        try {
+          const status = await api('/api/poller/status');
+          const wasRunning = !!state.poller?.running;
+          state.poller = status;
+          if (wasRunning !== !!status.running) renderPollerControl();
+          updateCountdownUI();
+        } catch {}
+      }, 3000);
+    })();
+  </script>
+</body>
+</html>
